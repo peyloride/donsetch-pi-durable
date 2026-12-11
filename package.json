@@ -1,6 +1,6 @@
 {
     "name": "donsetch-pi-durable",
-    "version": "1.3.4",
+    "version": "1.3.5",
     "private": true,
     "type": "module",
     "description": "DonSeTch web fetch, search, crawl, and screenshot tools for Pi Pocket",
