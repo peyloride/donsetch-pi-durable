@@ -16,11 +16,16 @@ The addon talks to donsetch over MCP. It includes its own small MCP stdio client
 ## Requirements
 
 - Pi Pocket 0.14.0 or later.
-- A `donsetch` binary. The addon finds it in this order:
+- A `donsetch` binary. The addon runs only a binary that is already on the machine; it never starts the npm wrapper. It
+  looks in this order:
   1. `DONSETCH_BINARY`
   2. `PATH`
-  3. the Pi agent npm package (`<agentDir>/npm/node_modules/donsetch/binaries/donsetch`)
-  4. `~/.cargo/bin/donsetch`
+  3. `<agentDir>/npm/node_modules/donsetch/binaries/donsetch`, when its `.version` stamp is missing or not older than
+     the package version
+  4. donsetch's user cache at `<cache>/donsetch/npm/<version>/<platform>-<arch>/donsetch`, where `<cache>` is
+     `DONSETCH_CACHE_DIR`, or else `XDG_CACHE_HOME`/`~/.cache` on Linux, `~/Library/Caches` on macOS, and
+     `LOCALAPPDATA` on Windows
+  5. an older `<agentDir>/npm/node_modules/donsetch/binaries/donsetch`, or `~/.cargo/bin/donsetch`
 
 Install the binary with one of these:
 
@@ -29,7 +34,18 @@ pi install npm:donsetch
 npm install -g donsetch
 ```
 
-If the binary is missing, the addon still loads the four tools. A call explains what is missing. Install the binary, then reload the extension.
+The npm package ships only its JS wrapper at first. If that is all you have, a tool call shows the exact one-time
+command to download the native binary:
+
+```bash
+node <agentDir>/npm/node_modules/donsetch/bin/donsetch.js --version
+```
+
+In a Dockerfile, add that line right after `pi install npm:donsetch`. The addon checks for the binary again for each new
+conversation, so the next call finds it without reloading the extension. The addon itself never downloads or runs the
+wrapper.
+
+If the binary is missing, the addon still loads the four tools and a call explains what is missing.
 
 ## Install
 

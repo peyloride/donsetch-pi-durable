@@ -10,7 +10,7 @@
  * @earendil-works/pi-durable package.
  */
 import { spawn, type ChildProcess } from "node:child_process";
-import { access, constants, stat } from "node:fs/promises";
+import { access, constants, readFile, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { delimiter, join, resolve } from "node:path";
 import { defineExtension, defineTool, type ConversationId } from "@earendil-works/pi-durable";
@@ -30,6 +30,7 @@ const IDLE_MS = 30 * 60_000;
 const SWEEP_MS = 60_000;
 const BINARY_NAMES = process.platform === "win32" ? ["donsetch.exe", "donsetch.cmd"] : ["donsetch"];
 const PACKAGE_BINARY = process.platform === "win32" ? "donsetch.exe" : "donsetch";
+const PACKAGE_SCRIPT = "donsetch.js";
 const TOOL_NAME = /^[A-Za-z0-9_-]{1,64}$/;
 const STDERR_LIMIT = 4_096;
 const DATA_OPEN = "<donsetch-data>";
@@ -927,6 +928,71 @@ async function executable(path: string): Promise<boolean> {
     }
 }
 
+async function isFile(path: string): Promise<boolean> {
+    try {
+        return (await stat(path)).isFile();
+    } catch {
+        return false;
+    }
+}
+
+/** The version pinned by the npm package, when its package.json is present. */
+async function pinnedVersion(packageDir: string): Promise<string | undefined> {
+    try {
+        const parsed: unknown = JSON.parse(await readFile(join(packageDir, "package.json"), "utf8"));
+
+        if (parsed !== null && typeof parsed === "object") {
+            const version = (parsed as { version?: unknown }).version;
+
+            if (typeof version === "string" && version !== "") {
+                return version;
+            }
+        }
+    } catch {
+        // Without package metadata, an unstamped binary counts as current.
+    }
+
+    return undefined;
+}
+
+/** A binary is current when it has no stamp, or its stamp is not older than the pinned version. */
+async function stampCurrent(binary: string, pinned: string | undefined): Promise<boolean> {
+    if (pinned === undefined) {
+        return true;
+    }
+
+    try {
+        const stamp = (await readFile(`${binary}.version`, "utf8")).trim();
+
+        return stamp === "" || compareVersions(stamp, pinned) >= 0;
+    } catch {
+        return true;
+    }
+}
+
+/** donsetch's versioned per-user cache, which a read-only package directory can still write to. */
+function cachedBinary(version: string | undefined): string | undefined {
+    if (version === undefined) {
+        return undefined;
+    }
+
+    let root = process.env.DONSETCH_CACHE_DIR;
+
+    if (!root) {
+        const home = homedir();
+        const base =
+            process.platform === "win32"
+                ? process.env.LOCALAPPDATA ?? join(home, "AppData", "Local")
+                : process.platform === "darwin"
+                  ? join(home, "Library", "Caches")
+                  : process.env.XDG_CACHE_HOME ?? join(home, ".cache");
+
+        root = join(base, "donsetch");
+    }
+
+    return join(root, "npm", version, `${process.platform}-${process.arch}`, PACKAGE_BINARY);
+}
+
 /** The local donsetch binary, in the order that keeps an explicit choice first. */
 async function resolveBinary(host: Host): Promise<string> {
     const override = process.env.DONSETCH_BINARY;
@@ -953,19 +1019,51 @@ async function resolveBinary(host: Host): Promise<string> {
         }
     }
 
-    // Pi installs its npm packages here. The donsetch package keeps the binary under binaries/.
-    candidates.add(join(host.agentDir, "npm", "node_modules", "donsetch", "binaries", PACKAGE_BINARY));
-    candidates.add(join(homedir(), ".cargo", "bin", PACKAGE_BINARY));
-
     for (const candidate of candidates) {
         if (await executable(candidate)) {
             return candidate;
         }
     }
 
+    const packageDir = join(host.agentDir, "npm", "node_modules", "donsetch");
+    const packageBinary = join(packageDir, "binaries", PACKAGE_BINARY);
+    const version = await pinnedVersion(packageDir);
+
+    // A current package binary runs directly, without the extra cost of a node process.
+    if ((await executable(packageBinary)) && (await stampCurrent(packageBinary, version))) {
+        return packageBinary;
+    }
+
+    // A read-only package directory still gets a versioned copy in the user cache.
+    const cache = cachedBinary(version);
+
+    if (cache !== undefined && (await executable(cache))) {
+        return cache;
+    }
+
+    // An older package binary still runs; so does a cargo build that is not on PATH.
+    if (await executable(packageBinary)) {
+        return packageBinary;
+    }
+
+    const cargo = join(homedir(), ".cargo", "bin", PACKAGE_BINARY);
+
+    if (await executable(cargo)) {
+        return cargo;
+    }
+
+    // Starting the wrapper here would download and run a binary, which the gallery rules do not allow. Give the owner
+    // the exact one-time command instead; the next session finds the binary without a reload.
+    const wrapper = join(packageDir, "bin", PACKAGE_SCRIPT);
+    let hint = "";
+
+    if (await isFile(wrapper)) {
+        hint = ` Run \`node ${wrapper} --version\` once to install the native binary, then retry.`;
+    }
+
     throw new Error(
         "donsetch binary not found. Install it with `npm install -g donsetch` or `pi install npm:donsetch`, " +
-            "or set DONSETCH_BINARY to its path.",
+            `or set DONSETCH_BINARY to its path.${hint}`,
     );
 }
 
@@ -1069,14 +1167,23 @@ export default async function createDonsetch(host: Host, web: Web) {
         }
     };
 
-    async function openSession(conversationId?: ConversationId, timeoutMs = INIT_TIMEOUT_MS): Promise<Session> {
-        const command = binary;
+    async function openSession(conversationId?: ConversationId): Promise<Session> {
+        let command: string;
 
-        if (command === undefined) {
-            throw new Error(binaryProblem ?? "donsetch binary not found.");
+        try {
+            command = await resolveBinary(host);
+            binary = command;
+            binaryProblem = undefined;
+        } catch (error) {
+            if (binary === undefined) {
+                throw error instanceof Error ? error : new Error(describeError(error));
+            }
+
+            // Keep the last binary that worked if a later lookup fails.
+            command = binary;
         }
 
-        const client = new McpSession(command, forwardStderr, timeoutMs);
+        const client = new McpSession(command, forwardStderr);
         const session: Session = { client, lastUsed: Date.now(), busy: 0, closed: false };
 
         live.add(session);
@@ -1137,7 +1244,7 @@ export default async function createDonsetch(host: Host, web: Web) {
     });
 
     if (binary === undefined) {
-        host.notice("warning", "donsetch is not ready. Run `donsetch doctor`, then reload the extension.");
+        host.notice("warning", `donsetch is not ready: ${binaryProblem ?? "donsetch binary not found."}`);
         console.warn(`[donsetch] using the static tools: ${binaryProblem ?? "donsetch binary not found."}`);
     } else {
         console.info(`[donsetch] tools: ${TOOLS.map((tool) => tool.name).join(", ")}; built with ${TOOLS_VERSION}`);
