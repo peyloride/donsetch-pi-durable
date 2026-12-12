@@ -75,7 +75,7 @@ interface StaticTool {
 }
 
 // BEGIN GENERATED TOOLS
-const TOOLS_VERSION = "5.7.11";
+const TOOLS_VERSION = "5.7.12";
 const TOOLS: StaticTool[] = [
     {
         "name": "web_fetch",
@@ -175,6 +175,14 @@ const TOOLS: StaticTool[] = [
                         "off"
                     ],
                     "description": "Browser render: auto (wall/shell), force, or off (local only)."
+                },
+                "replay_contract": {
+                    "type": "string",
+                    "enum": [
+                        "auto",
+                        "off"
+                    ],
+                    "description": "Saved API request: auto (may replay), or off (load the page when transport=replay looks wrong)."
                 },
                 "lang": {
                     "type": "string",
