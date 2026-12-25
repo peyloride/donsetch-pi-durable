@@ -76,7 +76,7 @@ interface StaticTool {
 }
 
 // BEGIN GENERATED TOOLS
-const TOOLS_VERSION = "5.8.1";
+const TOOLS_VERSION = "5.8.4";
 const TOOLS: StaticTool[] = [
     {
         "name": "web_fetch",
@@ -151,7 +151,7 @@ const TOOLS: StaticTool[] = [
                 },
                 "since_last": {
                     "type": "boolean",
-                    "description": "Change check against your previous read of this url: an unchanged line, or only the changed sections; with no earlier read, the page itself. Not with view arguments."
+                    "description": "Compare with the previous read. Returns an unchanged line, a section report, or the page without a complete comparison. Use without other views."
                 },
                 "image_text": {
                     "type": "boolean",
@@ -372,7 +372,7 @@ const TOOLS: StaticTool[] = [
                 },
                 "resume": {
                     "type": "string",
-                    "description": "Opaque token returned by a stopped crawl. Send it instead of url to continue saved progress; do not invent or alter it. A new crawl requires url and omits resume."
+                    "description": "Job ID from a previous run. Send it instead of url to continue unfinished work. Raise max_total_chars if the job spent its character budget. Completed and walled jobs return their saved results."
                 }
             },
             "required": [],

@@ -1,8 +1,8 @@
 {
-    "donsetch": "5.8.1",
+    "donsetch": "5.8.4",
     "tools": {
         "web_fetch": {
-            "sha256": "2fe09d621946548cbb2f6cb884e0f16a9e8ad2f1917a42b2705f65070ecec35d",
+            "sha256": "c95049e81c076c7cad0b294c9bcaf177ff778583ec0a1a8bb842bafbb01a8660",
             "readOnly": true
         },
         "web_search": {
@@ -10,7 +10,7 @@
             "readOnly": true
         },
         "web_crawl": {
-            "sha256": "c2bd74c20b2db13485bb5edb037df8bdf35a563c25c56a2bf72202f5eab09845",
+            "sha256": "62d9bab5e9d5075408f1a93b38e0e3a4cd723e24f14756c7a521b10874e1ba43",
             "readOnly": false
         },
         "web_screenshot": {
